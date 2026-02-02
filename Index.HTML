@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Фото-доска</title>
+
+<style>
+body {
+    margin: 0;
+    overflow: hidden;
+    background: #1e1e1e;
+    touch-action: none;
+    font-family: Arial;
+}
+
+#board-wrapper {
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+}
+
+#board {
+    position: absolute;
+    width: 3000px;
+    height: 3000px;
+    background: #2a2a2a;
+    transform-origin: center;
+}
+
+.photo {
+    position: absolute;
+    animation: sway 4s ease-in-out infinite;
+    touch-action: none;
+}
+
+.photo img {
+    width: 150px;
+    border-radius: 6px;
+    display: block;
+}
+
+.pin {
+    position: absolute;
+    top: -14px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+}
+
+@keyframes sway {
+    0% { transform: rotate(-1deg); }
+    50% { transform: rotate(1deg); }
+    100% { transform: rotate(-1deg); }
+}
+
+/* Панель */
+#controls {
+    position: fixed;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 10px;
+    background: rgba(0,0,0,.6);
+    padding: 10px;
+    border-radius: 12px;
+}
+
+button {
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: none;
+    font-size: 16px;
+    background: #ff5555;
+    color: white;
+}
+</style>
+</head>
+
+<body>
+
+<div id="board-wrapper">
+    <div id="board"></div>
+</div>
+
+<div id="controls">
+    <button onclick="zoom(1.1)">+</button>
+    <button onclick="zoom(0.9)">−</button>
+    <button onclick="centerBoard()">Центр</button>
+    <button onclick="addPhoto()">Фото</button>
+</div>
+
+<input type="file" id="fileInput" accept="image/*" hidden>
+
+<script>
+const board = document.getElementById("board");
+const fileInput = document.getElementById("fileInput");
+
+let scale = 1;
+let pos = { x: -1200, y: -1200 };
+let velocity = { x: 0, y: 0 };
+
+function update() {
+    board.style.transform = `translate(${pos.x}px, ${pos.y}px) scale(${scale})`;
+}
+update();
+
+/* ---------- ИНЕРЦИЯ ---------- */
+function inertia() {
+    pos.x += velocity.x;
+    pos.y += velocity.y;
+    velocity.x *= 0.95;
+    velocity.y *= 0.95;
+    update();
+    if (Math.abs(velocity.x) > 0.1 || Math.abs(velocity.y) > 0.1)
+        requestAnimationFrame(inertia);
+}
+
+/* ---------- ПЕРЕМЕЩЕНИЕ ДОСКИ ---------- */
+let lastTouch = null;
+
+board.addEventListener("touchstart", e => {
+    if (e.touches.length === 1) {
+        lastTouch = e.touches[0];
+        velocity.x = velocity.y = 0;
+    }
+});
+
+board.addEventListener("touchmove", e => {
+    if (e.touches.length === 1 && lastTouch) {
+        const t = e.touches[0];
+        velocity.x = t.clientX - lastTouch.clientX;
+        velocity.y = t.clientY - lastTouch.clientY;
+        pos.x += velocity.x;
+        pos.y += velocity.y;
+        lastTouch = t;
+        update();
+    }
+});
+
+board.addEventListener("touchend", () => {
+    lastTouch = null;
+    inertia();
+});
+
+/* ---------- PINCH ZOOM ---------- */
+let lastDistance = null;
+
+board.addEventListener("touchmove", e => {
+    if (e.touches.length === 2) {
+        const d = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+        );
+        if (lastDistance) {
+            scale *= d / lastDistance;
+            scale = Math.min(Math.max(scale, 0.4), 2.5);
+            update();
+        }
+        lastDistance = d;
+    }
+});
+
+board.addEventListener("touchend", () => lastDistance = null);
+
+/* ---------- ФОТО ---------- */
+function randomColor() {
+    return `rgb(${Math.random()*255},${Math.random()*255},${Math.random()*255})`;
+}
+
+function addPhoto() {
+    fileInput.click();
+}
+
+fileInput.onchange = () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+        const photo = document.createElement("div");
+        photo.className = "photo";
+        photo.style.left = Math.random()*2600 + "px";
+        photo.style.top = Math.random()*2600 + "px";
+
+        const img = document.createElement("img");
+        img.src = reader.result;
+
+        const pin = document.createElement("div");
+        pin.className = "pin";
+        pin.style.background = randomColor();
+
+        pin.onclick = e => {
+            e.stopPropagation();
+            if (confirm("Удалить фото?")) photo.remove();
+        };
+
+        enableDrag(photo);
+
+        photo.appendChild(pin);
+        photo.appendChild(img);
+        board.appendChild(photo);
+    };
+    reader.readAsDataURL(file);
+};
+
+/* ---------- ПЕРЕТАСКИВАНИЕ ФОТО ---------- */
+function enableDrag(el) {
+    let start = null;
+
+    el.addEventListener("touchstart", e => {
+        e.stopPropagation();
+        start = e.touches[0];
+    });
+
+    el.addEventListener("touchmove", e => {
+        if (!start) return;
+        const t = e.touches[0];
+        el.style.left = el.offsetLeft + (t.clientX - start.clientX) + "px";
+        el.style.top = el.offsetTop + (t.clientY - start.clientY) + "px";
+        start = t;
+    });
+
+    el.addEventListener("touchend", () => start = null);
+}
+
+function zoom(f) {
+    scale *= f;
+    scale = Math.min(Math.max(scale, 0.4), 2.5);
+    update();
+}
+
+function centerBoard() {
+    scale = 1;
+    pos.x = -1200;
+    pos.y = -1200;
+    update();
+}
+</script>
+
+</body>
+</html>
